@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="hi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Local Wallet + QR Pay</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://unpkg.com/html5-qrcode"></script>
+  <style>
+    body { font-family: Arial, sans-serif; text-align: center; margin: 20px; background: #f9f9f9; }
+    .card { background: #fff; padding: 20px; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); max-width: 400px; margin: auto; }
+    input, button { margin: 8px; padding: 10px; border-radius: 5px; border: 1px solid #ccc; }
+    button { background: #007bff; color: white; border: none; cursor: pointer; }
+    button:hover { background: #0056b3; }
+    #qrcode canvas { margin: 10px auto; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>🪙 Local Wallet + QR Payment</h2>
+
+    <div id="loginSection">
+      <h3>Login</h3>
+      <input type="text" id="username" placeholder="Enter your name" />
+      <button onclick="login()">Login</button>
+    </div>
+
+    <div id="walletSection" style="display:none;">
+      <h3 id="welcomeText"></h3>
+      <p>💰 Balance: ₹<span id="balance">0</span></p>
+      <button onclick="topup()">+ Add ₹100</button>
+      <button onclick="logout()">Logout</button>
+
+      <hr>
+      <h4>Your QR Code (receive payment)</h4>
+      <div id="qrcode"></div>
+
+      <hr>
+      <h4>Scan & Pay</h4>
+      <div id="reader" style="width:250px; margin:auto;"></div>
+      <input type="number" id="payAmount" placeholder="Enter amount ₹" />
+      <button onclick="sendPayment()">Send Payment</button>
+
+      <p id="statusMsg" style="color:green; margin-top:10px;"></p>
+    </div>
+  </div>
+
+  <script>
+    let currentUser = null;
+    let scannedQR = null;
+
+    function getUsers() {
+      return JSON.parse(localStorage.getItem("walletUsers") || "{}");
+    }
+
+    function saveUsers(users) {
+      localStorage.setItem("walletUsers", JSON.stringify(users));
+    }
+
+    function login() {
+      const name = document.getElementById("username").value.trim();
+      if (!name) return alert("Please enter your name!");
+      const users = getUsers();
+      if (!users[name]) {
+        users[name] = { balance: 500, name }; // initial ₹500
+        saveUsers(users);
+      }
+      currentUser = users[name];
+      localStorage.setItem("loggedInUser", name);
+      showWallet();
+    }
+
+    function logout() {
+      localStorage.removeItem("loggedInUser");
+      location.reload();
+    }
+
+    function showWallet() {
+      document.getElementById("loginSection").style.display = "none";
+      document.getElementById("walletSection").style.display = "block";
+      document.getElementById("welcomeText").innerText = `Welcome, ${currentUser.name}`;
+      document.getElementById("balance").innerText = currentUser.balance;
+      generateQR();
+      startScanner();
+    }
+
+    function topup() {
+      const users = getUsers();
+      users[currentUser.name].balance += 100;
+      saveUsers(users);
+      currentUser = users[currentUser.name];
+      document.getElementById("balance").innerText = currentUser.balance;
+    }
+
+    function generateQR() {
+      const qrDiv = document.getElementById("qrcode");
+      qrDiv.innerHTML = "";
+      new QRCode(qrDiv, {
+        text: JSON.stringify({ payee: currentUser.name }),
+        width: 180,
+        height: 180
+      });
+    }
+
+    function startScanner() {
+      const scanner = new Html5QrcodeScanner("reader", { fps: 10, qrbox: 200 });
+      scanner.render((decodedText) => {
+        try {
+          const data = JSON.parse(decodedText);
+          scannedQR = data;
+          document.getElementById("statusMsg").innerText = `QR scanned! Ready to pay ${data.payee}`;
+          scanner.clear();
+        } catch {
+          document.getElementById("statusMsg").innerText = "Invalid QR code!";
+        }
+      });
+    }
+
+    function sendPayment() {
+      if (!scannedQR) return alert("Scan a QR first!");
+      const amount = parseInt(document.getElementById("payAmount").value);
+      if (!amount || amount <= 0) return alert("Enter valid amount!");
+      const users = getUsers();
+      const sender = users[currentUser.name];
+      const receiver = users[scannedQR.payee];
+      if (!receiver) return alert("Receiver not found!");
+      if (sender.balance < amount) return alert("Insufficient balance!");
+
+      sender.balance -= amount;
+      receiver.balance += amount;
+      saveUsers(users);
+      currentUser = sender;
+      document.getElementById("balance").innerText = sender.balance;
+      document.getElementById("statusMsg").innerText = `✅ ₹${amount} sent to ${receiver.name}`;
+      document.getElementById("payAmount").value = "";
+      scannedQR = null;
+    }
+
+    // Auto-login if already logged in
+    const loggedInName = localStorage.getItem("loggedInUser");
+    if (loggedInName) {
+      const users = getUsers();
+      if (users[loggedInName]) {
+        currentUser = users[loggedInName];
+        showWallet();
+      }
+    }
+  </script>
+</body>
+</html>
